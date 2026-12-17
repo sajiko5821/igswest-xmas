@@ -28,11 +28,10 @@ export const Route = createFileRoute("/")({
 function Index() {
   const navigate = useNavigate();
   const create = useServerFn(createGame);
-  const [name, setName] = useState("");
   const [code, setCode] = useState("");
 
   const createMutation = useMutation({
-    mutationFn: (playerName: string) => create({ data: { name: playerName } }),
+    mutationFn: () => create(),
     onSuccess: (result) => {
       if (!result.ok) return;
       saveSession(result.session);
@@ -47,7 +46,7 @@ function Index() {
 
   const onCreate = (event: FormEvent) => {
     event.preventDefault();
-    if (name.trim()) createMutation.mutate(name.trim());
+    createMutation.mutate();
   };
   const onJoin = (event: FormEvent) => {
     event.preventDefault();
@@ -63,8 +62,7 @@ function Index() {
           {QUIZ_NAME}
         </h1>
         <p className="mx-auto mt-5 max-w-md text-lg text-foreground/80">
-          {QUIZ_QUESTION_COUNT} Fragen, alle spielen gleichzeitig am eigenen Handy – wer holt die
-          meisten Punkte?
+          {QUIZ_QUESTION_COUNT} Fragen, ein Ziel: Wer holt sich die Weihnachtskrone der IGS West?
         </p>
         <ul className="mt-6 flex flex-wrap justify-center gap-2">
           {QUIZ_CATEGORIES.map((category) => (
@@ -85,19 +83,8 @@ function Index() {
         >
           <h2 className="font-display text-2xl font-bold">Neues Spiel</h2>
           <p className="text-sm text-muted-foreground">
-            Du leitest die Runde, spielst selbst mit und lädst die anderen per Code ein.
+            Du leitest die Runde, steuerst die Fragen und lädst die anderen per Code ein.
           </p>
-          <label className="mt-1 text-sm font-bold" htmlFor="host-name">
-            Dein Name
-          </label>
-          <input
-            id="host-name"
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            maxLength={20}
-            autoComplete="off"
-            className={fieldClass}
-          />
           {error && (
             <p role="alert" className="text-sm font-medium text-destructive">
               {error}
@@ -105,8 +92,8 @@ function Index() {
           )}
           <button
             type="submit"
-            disabled={!name.trim() || createMutation.isPending}
-            className={primaryButton}
+            disabled={createMutation.isPending}
+            className={`${primaryButton} mt-auto`}
           >
             Spiel erstellen
           </button>

@@ -168,5 +168,36 @@
       radial-gradient(ellipse at 50% -10%, oklch(0.34 0.07 162) 0, transparent 60%);
     background-size: 340px 340px, 420px 420px, 280px 280px, 380px 380px, 460px 460px, 100% 100%;
     background-attachment: fixed;
+    animation: snowfall 36s linear infinite;
+  }
+
+  @keyframes snowfall {
+    from {
+      background-position: 0 0, 0 0, 0 0, 0 0, 0 0, 0 0;
+    }
+    to {
+      background-position: 340px 680px, -420px 840px, 280px 560px, -380px 760px, 0 460px, 0 0;
+    }
+  }
+
+  @keyframes reaction-float {
+    0% {
+      opacity: 0;
+      transform: translate3d(0, 8px, 0) scale(0.75);
+    }
+    18% {
+      opacity: 0.9;
+      transform: translate3d(var(--drift, 0px), -18px, 0) scale(1);
+    }
+    100% {
+      opacity: 0;
+      transform: translate3d(calc(var(--drift, 0px) * 1.6), -150px, 0) scale(0.9);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    body {
+      animation: none;
+    }
   }
 }

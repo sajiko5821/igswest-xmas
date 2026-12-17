@@ -10,9 +10,7 @@ const code = z
   .regex(/^[A-Z]{4}$/);
 const creds = z.object({ gameId: z.uuid(), playerId: z.uuid(), token: z.uuid() });
 
-export const createGame = createServerFn({ method: "POST" })
-  .inputValidator((d) => z.object({ name }).parse(d))
-  .handler(({ data }) => game.createGame(data.name));
+export const createGame = createServerFn({ method: "POST" }).handler(() => game.createGame());
 
 export const joinGame = createServerFn({ method: "POST" })
   .inputValidator((d) => z.object({ code, name }).parse(d))

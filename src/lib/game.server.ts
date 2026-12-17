@@ -54,7 +54,9 @@ async function addPlayer(gameId: string, code: string, name: string): Promise<Se
   return { ok: true, session: { gameId, code, playerId: data.id, token: data.token } };
 }
 
-export async function createGame(name: string): Promise<SessionResult> {
+const HOST_PLAYER_NAME = "__HOST__";
+
+export async function createGame(): Promise<SessionResult> {
   for (let attempt = 0; attempt < 5; attempt++) {
     const code = newCode();
     const { data: game, error } = await supabaseAdmin
@@ -66,7 +68,7 @@ export async function createGame(name: string): Promise<SessionResult> {
       if (error.code === "23505") continue;
       fail("create game", error);
     }
-    const result = await addPlayer(game.id, code, name);
+    const result = await addPlayer(game.id, code, HOST_PLAYER_NAME);
     if (!result.ok) return result;
     const { error: hostError } = await supabaseAdmin
       .from("games")
@@ -132,6 +134,7 @@ export async function getState(
   const revealed = game.revealed || finished;
   const index = game.current_index;
   const mePlayer = who ? players.find((p) => p.id === who.playerId && p.token === who.token) : null;
+  const activePlayers = players.filter((p) => p.id !== game.host_player_id);
   const question = status === "playing" ? questions[index] : undefined;
   const mine = mePlayer
     ? answers.find((a) => a.playerId === mePlayer.id && a.questionIndex === index)
@@ -147,7 +150,7 @@ export async function getState(
     me: mePlayer
       ? { id: mePlayer.id, name: mePlayer.name, isHost: mePlayer.id === game.host_player_id }
       : null,
-    players: players.map((p) => ({
+    players: activePlayers.map((p) => ({
       id: p.id,
       name: p.name,
       score: scoreOf(p.id, answers, index, revealed),
@@ -220,6 +223,7 @@ export async function startGame(creds: Credentials): Promise<ActionResult> {
 export async function submitAnswer(creds: Credentials, given: string): Promise<ActionResult> {
   const auth = await authorize(creds);
   if (!auth) return NOT_IN_GAME;
+  if (auth.isHost) return { ok: false, error: "Die Spielleitung spielt nicht mit." };
   const { game } = auth;
   const question = questions[game.current_index];
   if (game.status !== "playing" || game.revealed || !question) {
@@ -241,9 +245,13 @@ export async function submitAnswer(creds: Credentials, given: string): Promise<A
     fail("submit answer", error);
   }
 
-  // Show the solution as soon as everybody has answered.
+  // Show the solution as soon as everybody (excluding the host) has answered.
+  const playerCountQuery = supabaseAdmin
+    .from("players")
+    .select("id", { count: "exact", head: true })
+    .eq("game_id", game.id);
   const [playerCount, answerCount] = await Promise.all([
-    supabaseAdmin.from("players").select("id", { count: "exact", head: true }).eq("game_id", game.id),
+    game.host_player_id ? playerCountQuery.neq("id", game.host_player_id) : playerCountQuery,
     supabaseAdmin
       .from("answers")
       .select("id", { count: "exact", head: true })
@@ -252,6 +260,7 @@ export async function submitAnswer(creds: Credentials, given: string): Promise<A
   ]);
   if (
     playerCount.count !== null &&
+    playerCount.count > 0 &&
     answerCount.count !== null &&
     answerCount.count >= playerCount.count
   ) {

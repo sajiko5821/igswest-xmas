@@ -1,7 +1,8 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
+import type { RealtimeChannel } from "@supabase/supabase-js";
 import { Check, X } from "lucide-react";
 
 import { Leaderboard } from "@/components/leaderboard";
@@ -37,6 +38,20 @@ export const Route = createFileRoute("/spiel/$code")({
 
 type Creds = { gameId: string; playerId: string; token: string };
 
+const REACTIONS = [
+  { emoji: "🎄", label: "Weihnachtsbaum" },
+  { emoji: "🦌", label: "Rentier" },
+  { emoji: "❄️", label: "Schneeflocke" },
+  { emoji: "⭐", label: "Stern" },
+] as const;
+
+type FloatingReaction = {
+  id: number;
+  emoji: string;
+  rightOffset: number;
+  drift: number;
+};
+
 function GamePage() {
   const code = Route.useParams().code.toUpperCase();
   const queryClient = useQueryClient();
@@ -64,6 +79,31 @@ function GamePage() {
     refetchInterval: 5000,
   });
   const gameId = query.data?.gameId;
+  const channelRef = useRef<RealtimeChannel | null>(null);
+  const [floatingReactions, setFloatingReactions] = useState<FloatingReaction[]>([]);
+  const nextReactionId = useRef(0);
+
+  const spawnReaction = useCallback((emoji: string) => {
+    const id = ++nextReactionId.current;
+    const rightOffset = 12 + Math.floor(Math.random() * 140);
+    const drift = Math.floor(Math.random() * 48) - 24;
+    setFloatingReactions((prev) => [...prev.slice(-23), { id, emoji, rightOffset, drift }]);
+    window.setTimeout(() => {
+      setFloatingReactions((prev) => prev.filter((item) => item.id !== id));
+    }, 2300);
+  }, []);
+
+  const sendReaction = useCallback(
+    (emoji: string) => {
+      spawnReaction(emoji);
+      void channelRef.current?.send({
+        type: "broadcast",
+        event: "reaction",
+        payload: { emoji },
+      });
+    },
+    [spawnReaction],
+  );
 
   useEffect(() => {
     if (!gameId) return;
@@ -72,15 +112,23 @@ function GamePage() {
     const channel = supabase
       .channel(`game:${gameId}`)
       .on("broadcast", { event: "changed" }, refresh)
+      .on("broadcast", { event: "reaction" }, ({ payload }) => {
+        const emoji = typeof payload?.emoji === "string" ? payload.emoji : null;
+        if (emoji && REACTIONS.some((r) => r.emoji === emoji)) {
+          spawnReaction(emoji);
+        }
+      })
       .subscribe((status) => {
         if (status !== "SUBSCRIBED") return;
         if (subscribedBefore) refresh();
         subscribedBefore = true;
       });
+    channelRef.current = channel;
     return () => {
+      channelRef.current = null;
       void supabase.removeChannel(channel);
     };
-  }, [gameId, code, queryClient]);
+  }, [gameId, code, queryClient, spawnReaction]);
 
   let body;
   if (!validCode || query.data === null) {
@@ -120,9 +168,64 @@ function GamePage() {
   }
 
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-2xl flex-col justify-center px-4 py-10">
+    <main className="mx-auto flex min-h-screen w-full max-w-2xl flex-col justify-center px-4 py-10 pb-24">
       {body}
+      {query.data?.me && (
+        <ReactionsOverlay reactions={floatingReactions} onSend={sendReaction} />
+      )}
     </main>
+  );
+}
+
+function ReactionsOverlay({
+  reactions,
+  onSend,
+}: {
+  reactions: FloatingReaction[];
+  onSend: (emoji: string) => void;
+}) {
+  return (
+    <>
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 z-50 overflow-hidden"
+      >
+        {reactions.map((item) => (
+          <span
+            key={item.id}
+            style={
+              {
+                right: `${item.rightOffset}px`,
+                bottom: "60px",
+                "--drift": `${item.drift}px`,
+                animation: "reaction-float 2.2s ease-out forwards",
+              } as CSSProperties
+            }
+            className="fixed text-xl select-none sm:text-2xl"
+          >
+            {item.emoji}
+          </span>
+        ))}
+      </div>
+
+      <div
+        aria-label="Live-Reaktionen senden"
+        className="fixed right-4 bottom-4 z-40 flex items-center gap-0.5 rounded-full border border-border/60 bg-card/75 px-1.5 py-1 shadow-lg backdrop-blur-md"
+      >
+        {REACTIONS.map((r) => (
+          <button
+            key={r.emoji}
+            type="button"
+            onClick={() => onSend(r.emoji)}
+            aria-label={r.label}
+            title={r.label}
+            className="flex size-8 items-center justify-center rounded-full text-base transition hover:scale-110 hover:bg-secondary/80 active:scale-95 focus-visible:ring-3 focus-visible:ring-ring focus-visible:outline-hidden"
+          >
+            {r.emoji}
+          </button>
+        ))}
+      </div>
+    </>
   );
 }
 
@@ -298,10 +401,10 @@ function Playing({ state, creds }: { state: GameState; creds: Creds }) {
   if (!question) return null;
   const number = state.currentIndex + 1;
   const isLast = number === state.total;
-  const given = state.myAnswer?.given ?? (answer.mutation.isPending ? answer.mutation.variables : undefined);
-  const locked = given !== undefined || state.revealed;
-  const answeredCount = state.players.filter((p) => p.answered).length;
   const isHost = state.me?.isHost ?? false;
+  const given = state.myAnswer?.given ?? (answer.mutation.isPending ? answer.mutation.variables : undefined);
+  const locked = isHost || given !== undefined || state.revealed;
+  const answeredCount = state.players.filter((p) => p.answered).length;
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -350,11 +453,11 @@ function Playing({ state, creds }: { state: GameState; creds: Creds }) {
                     className={cn(
                       "grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-2xl border-2 border-border bg-card px-4 py-3 text-left text-base font-medium transition focus-visible:ring-3 focus-visible:ring-ring focus-visible:outline-hidden",
                       !locked && "hover:border-primary hover:bg-secondary",
-                      !state.revealed && isPicked && "border-accent bg-accent/25",
-                      !state.revealed && locked && !isPicked && "opacity-55",
+                      !state.revealed && !isHost && isPicked && "border-accent bg-accent/25",
+                      !state.revealed && !isHost && locked && !isPicked && "opacity-55",
                       state.revealed && isCorrect && "border-success bg-success/10",
-                      state.revealed && isPicked && !isCorrect && "border-destructive bg-destructive/10",
-                      state.revealed && !isCorrect && !isPicked && "opacity-55",
+                      state.revealed && !isHost && isPicked && !isCorrect && "border-destructive bg-destructive/10",
+                      state.revealed && !isCorrect && (isHost || !isPicked) && "opacity-55",
                     )}
                   >
                     <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-secondary text-sm font-bold">
@@ -373,7 +476,7 @@ function Playing({ state, creds }: { state: GameState; creds: Creds }) {
               );
             })}
           </ul>
-        ) : (
+        ) : !isHost ? (
           <form onSubmit={onSubmit} className="mt-6 flex flex-col gap-3 sm:flex-row">
             <input
               type="text"
@@ -391,26 +494,28 @@ function Playing({ state, creds }: { state: GameState; creds: Creds }) {
               </button>
             )}
           </form>
-        )}
+        ) : null}
         <ErrorLine error={answer.error} />
 
         <div className="mt-6" role="status">
           {state.revealed ? (
             <>
-              <p
-                className={cn(
-                  "flex items-center gap-2 text-lg font-bold",
-                  state.myAnswer?.correct ? "text-success" : "text-destructive",
-                )}
-              >
-                {state.myAnswer?.correct ? <Check className="size-5" /> : <X className="size-5" />}
-                {state.myAnswer?.correct
-                  ? "Richtig!"
-                  : state.myAnswer
-                    ? "Leider falsch."
-                    : "Keine Antwort abgegeben."}
-              </p>
-              <p className="mt-1 text-muted-foreground">
+              {!isHost && (
+                <p
+                  className={cn(
+                    "flex items-center gap-2 text-lg font-bold",
+                    state.myAnswer?.correct ? "text-success" : "text-destructive",
+                  )}
+                >
+                  {state.myAnswer?.correct ? <Check className="size-5" /> : <X className="size-5" />}
+                  {state.myAnswer?.correct
+                    ? "Richtig!"
+                    : state.myAnswer
+                      ? "Leider falsch."
+                      : "Keine Antwort abgegeben."}
+                </p>
+              )}
+              <p className={cn("text-muted-foreground", !isHost && "mt-1", isHost && "text-lg")}>
                 Lösung:{" "}
                 <span className="font-bold text-card-foreground">{state.solution?.text}</span>
               </p>
