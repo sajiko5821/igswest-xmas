@@ -28,3 +28,8 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Quiz architecture
+- Questions and solutions live only in `src/lib/quiz-data.server.ts`; the browser gets them through server functions, and a solution only after the question is revealed. Why: players must not find answers in the page code.
+- Game tables have no direct access (RLS on, no policies); every read and write goes through `src/lib/game.functions.ts`, which verifies the player's secret token. Why: there is no sign-in, the token is the identity.
+- Live updates use a data-free broadcast on `game:<id>` sent by a database trigger; clients refetch on it. Why: no table data ever travels over a public channel.
