@@ -16,16 +16,19 @@ export const joinGame = createServerFn({ method: "POST" })
   .inputValidator((d) => z.object({ code, name }).parse(d))
   .handler(({ data }) => game.joinGame(data.code, data.name));
 
+const locale = z.enum(["de", "en", "es"]).optional().default("de");
+
 export const getGameState = createServerFn({ method: "POST" })
   .inputValidator((d) =>
     z
       .object({
         code,
         who: z.object({ playerId: z.uuid(), token: z.uuid() }).nullable(),
+        locale,
       })
       .parse(d),
   )
-  .handler(({ data }) => game.getState(data.code, data.who));
+  .handler(({ data }) => game.getState(data.code, data.who, data.locale));
 
 export const startGame = createServerFn({ method: "POST" })
   .inputValidator((d) => creds.parse(d))
@@ -48,3 +51,7 @@ export const setAnswerCorrect = createServerFn({ method: "POST" })
     creds.extend({ targetPlayerId: z.uuid(), correct: z.boolean() }).parse(d),
   )
   .handler(({ data }) => game.setAnswerCorrect(data, data.targetPlayerId, data.correct));
+
+export const finishGameDemo = createServerFn({ method: "POST" })
+  .inputValidator((d) => creds.parse(d))
+  .handler(({ data }) => game.finishGameDemo(data));

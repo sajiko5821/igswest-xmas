@@ -3,12 +3,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import type { RealtimeChannel } from "@supabase/supabase-js";
-import { Check, X } from "lucide-react";
+import { Check, Crown, Trophy, X } from "lucide-react";
 
 import { Leaderboard } from "@/components/leaderboard";
 import { fieldClass, primaryButton } from "@/components/quiz-styles";
 import { supabase } from "@/integrations/supabase/client";
 import {
+  finishGameDemo,
   getGameState,
   joinGame,
   nextQuestion,
@@ -19,7 +20,9 @@ import {
 } from "@/lib/game.functions";
 import type { GameState } from "@/lib/game.server";
 import { loadSession, saveSession, type StoredSession } from "@/lib/game-session";
+import { useLocale } from "@/lib/i18n";
 import { QUIZ_NAME } from "@/lib/quiz-meta";
+import { rank } from "@/lib/scoring";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/spiel/$code")({
@@ -40,10 +43,10 @@ export const Route = createFileRoute("/spiel/$code")({
 type Creds = { gameId: string; playerId: string; token: string };
 
 const REACTIONS = [
-  { emoji: "🎄", label: "Weihnachtsbaum" },
-  { emoji: "🦌", label: "Rentier" },
-  { emoji: "❄️", label: "Schneeflocke" },
-  { emoji: "⭐", label: "Stern" },
+  { emoji: "🎄", key: "tree" },
+  { emoji: "🦌", key: "reindeer" },
+  { emoji: "❄️", key: "snowflake" },
+  { emoji: "⭐", key: "star" },
 ] as const;
 
 type FloatingReaction = {
@@ -57,6 +60,7 @@ function GamePage() {
   const code = Route.useParams().code.toUpperCase();
   const queryClient = useQueryClient();
   const fetchState = useServerFn(getGameState);
+  const { locale, t } = useLocale();
   // undefined until this device's saved seat has been read
   const [session, setSession] = useState<StoredSession | null | undefined>(undefined);
   const validCode = /^[A-Z]{4}$/.test(code);
@@ -65,7 +69,7 @@ function GamePage() {
     setSession(loadSession(code));
   }, [code]);
 
-  const queryKey = ["game", code, session?.playerId ?? null];
+  const queryKey = ["game", code, session?.playerId ?? null, locale];
   const query = useQuery({
     queryKey,
     queryFn: () =>
@@ -73,6 +77,7 @@ function GamePage() {
         data: {
           code,
           who: session ? { playerId: session.playerId, token: session.token } : null,
+          locale,
         },
       }),
     enabled: session !== undefined && validCode,
@@ -133,23 +138,17 @@ function GamePage() {
 
   let body;
   if (!validCode || query.data === null) {
-    body = (
-      <Notice title="Spiel nicht gefunden">
-        Zu dem Code <strong>{code}</strong> gibt es kein Spiel. Prüf den Code noch einmal.
-      </Notice>
-    );
+    body = <Notice title={t.notFoundTitle}>{t.notFoundBody(code)}</Notice>;
   } else if (query.isError && !query.data) {
-    body = <Notice title="Keine Verbindung">Das Spiel konnte nicht geladen werden.</Notice>;
+    body = <Notice title={t.noConnectionTitle}>{t.noConnectionBody}</Notice>;
   } else if (!query.data) {
-    body = <p className="text-center text-foreground/70">Spiel wird geladen …</p>;
+    body = <p className="text-center text-foreground/70">{t.loadingGame}</p>;
   } else if (!query.data.me) {
     body =
       query.data.status === "lobby" ? (
         <JoinForm code={code} playerCount={query.data.players.length} onJoined={setSession} />
       ) : (
-        <Notice title="Spiel läuft schon">
-          Diese Runde hat bereits begonnen – ein Einstieg ist nicht mehr möglich.
-        </Notice>
+        <Notice title={t.alreadyStartedTitle}>{t.alreadyStartedBody}</Notice>
       );
   } else {
     const state = query.data;
@@ -174,7 +173,7 @@ function GamePage() {
   }
 
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-2xl flex-col justify-center px-4 py-10">
+    <main className="mx-auto flex min-h-[calc(100vh-4rem)] w-full max-w-2xl flex-col justify-center px-4 py-8">
       {body}
       {query.data?.me && <FloatingReactionsLayer reactions={floatingReactions} />}
     </main>
@@ -205,35 +204,40 @@ function FloatingReactionsLayer({ reactions }: { reactions: FloatingReaction[] }
 }
 
 function ReactionBar({ onSend }: { onSend: (emoji: string) => void }) {
+  const { t } = useLocale();
   return (
     <div
-      aria-label="Live-Reaktionen senden"
+      aria-label={t.reactionsLabel}
       className="ml-auto flex items-center gap-0.5 rounded-full border border-border/70 bg-secondary/70 px-1.5 py-1"
     >
-      {REACTIONS.map((r) => (
-        <button
-          key={r.emoji}
-          type="button"
-          onClick={() => onSend(r.emoji)}
-          aria-label={r.label}
-          title={r.label}
-          className="flex size-8 items-center justify-center rounded-full text-base transition hover:scale-110 hover:bg-card active:scale-95 focus-visible:ring-3 focus-visible:ring-ring focus-visible:outline-hidden"
-        >
-          {r.emoji}
-        </button>
-      ))}
+      {REACTIONS.map((r) => {
+        const label = t.reactionNames[r.key];
+        return (
+          <button
+            key={r.emoji}
+            type="button"
+            onClick={() => onSend(r.emoji)}
+            aria-label={label}
+            title={label}
+            className="flex size-8 items-center justify-center rounded-full text-base transition hover:scale-110 hover:bg-card active:scale-95 focus-visible:ring-3 focus-visible:ring-ring focus-visible:outline-hidden"
+          >
+            {r.emoji}
+          </button>
+        );
+      })}
     </div>
   );
 }
 
 function useGameAction<TInput>(code: string, action: (input: TInput) => Promise<{ ok: boolean; error?: string }>) {
   const queryClient = useQueryClient();
+  const { t } = useLocale();
   const mutation = useMutation({
     mutationFn: action,
     onSettled: () => queryClient.invalidateQueries({ queryKey: ["game", code] }),
   });
   const error = mutation.isError
-    ? "Das hat gerade nicht geklappt. Bitte versuch es noch einmal."
+    ? t.genericError
     : mutation.data && !mutation.data.ok
       ? (mutation.data.error ?? null)
       : null;
@@ -250,12 +254,13 @@ function ErrorLine({ error }: { error: string | null }) {
 }
 
 function Notice({ title, children }: { title: string; children: React.ReactNode }) {
+  const { t } = useLocale();
   return (
     <section className="rounded-3xl bg-card p-8 text-center text-card-foreground shadow-2xl">
       <h1 className="font-display text-3xl font-bold">{title}</h1>
       <p className="mt-3 text-muted-foreground">{children}</p>
       <Link to="/" className={cn(primaryButton, "mt-6")}>
-        Zur Startseite
+        {t.backHome}
       </Link>
     </section>
   );
@@ -271,6 +276,7 @@ function JoinForm({
   onJoined: (session: StoredSession) => void;
 }) {
   const join = useServerFn(joinGame);
+  const { t } = useLocale();
   const [name, setName] = useState("");
   const { mutation, error } = useGameAction(code, async (playerName: string) => {
     const result = await join({ data: { code, name: playerName } });
@@ -291,14 +297,13 @@ function JoinForm({
       onSubmit={onSubmit}
       className="flex flex-col gap-3 rounded-3xl bg-card p-8 text-card-foreground shadow-2xl"
     >
-      <p className="text-sm font-bold tracking-widest text-primary uppercase">Spiel {code}</p>
-      <h1 className="font-display text-3xl font-bold">Mach mit beim Weihnachtsquiz</h1>
-      <p className="text-muted-foreground">
-        {playerCount === 1 ? "1 Person wartet" : `${playerCount} Personen warten`} schon in der
-        Lobby.
+      <p className="text-sm font-bold tracking-widest text-primary uppercase">
+        {t.gameLabel(code)}
       </p>
+      <h1 className="font-display text-3xl font-bold">{t.joinHeading}</h1>
+      <p className="text-muted-foreground">{t.waitingCount(playerCount)}</p>
       <label className="mt-2 text-sm font-bold" htmlFor="player-name">
-        Dein Name
+        {t.yourName}
       </label>
       <input
         id="player-name"
@@ -311,7 +316,7 @@ function JoinForm({
       />
       <ErrorLine error={error} />
       <button type="submit" disabled={!name.trim() || mutation.isPending} className={primaryButton}>
-        Beitreten
+        {t.joinButton}
       </button>
     </form>
   );
@@ -327,8 +332,14 @@ function Lobby({
   onSendReaction: (emoji: string) => void;
 }) {
   const start = useServerFn(startGame);
+  const finishDemo = useServerFn(finishGameDemo);
+  const { t } = useLocale();
   const { mutation, error } = useGameAction(state.code, () => start({ data: creds }));
+  const demoEndAction = useGameAction(state.code, () => finishDemo({ data: creds }));
   const [copied, setCopied] = useState(false);
+  const isLocalhost =
+    typeof window !== "undefined" &&
+    (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1");
 
   const copyLink = async () => {
     try {
@@ -341,25 +352,24 @@ function Lobby({
 
   return (
     <section className="text-center">
-      <p className="text-sm font-bold tracking-[0.3em] text-accent uppercase">Spielcode</p>
+      <p className="text-sm font-bold tracking-[0.3em] text-accent uppercase">{t.lobbyCodeLabel}</p>
       <h1 className="mt-2 font-display text-7xl font-bold tracking-[0.2em] sm:text-8xl">
         {state.code}
       </h1>
-      <p className="mx-auto mt-4 max-w-md text-foreground/80">
-        Die anderen öffnen das Quiz auf ihrem Handy und geben diesen Code ein – oder du schickst
-        ihnen den Link.
-      </p>
+      <p className="mx-auto mt-4 max-w-md text-foreground/80">{t.lobbyInvite}</p>
       <button
         type="button"
         onClick={copyLink}
         className="mt-4 rounded-full border border-accent/60 px-5 py-2 text-sm font-bold text-accent transition hover:bg-accent/10 focus-visible:ring-3 focus-visible:ring-ring focus-visible:outline-hidden"
       >
-        {copied ? "Link kopiert" : "Link kopieren"}
+        {copied ? t.linkCopied : t.copyLink}
       </button>
 
       <div className="mt-8 rounded-3xl bg-card p-6 text-left text-card-foreground shadow-2xl">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="font-display text-xl font-bold">Mit dabei ({state.players.length})</h2>
+          <h2 className="font-display text-xl font-bold">
+            {t.joinedPlayers(state.players.length)}
+          </h2>
           <ReactionBar onSend={onSendReaction} />
         </div>
         <ul className="mt-3 flex flex-wrap gap-2">
@@ -379,18 +389,30 @@ function Lobby({
 
       {state.me?.isHost ? (
         <>
-          <button
-            type="button"
-            onClick={() => mutation.mutate(undefined)}
-            disabled={mutation.isPending}
-            className={cn(primaryButton, "mt-8")}
-          >
-            Quiz starten
-          </button>
-          <ErrorLine error={error} />
+          <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+            <button
+              type="button"
+              onClick={() => mutation.mutate(undefined)}
+              disabled={mutation.isPending}
+              className={primaryButton}
+            >
+              {t.startQuiz}
+            </button>
+            {isLocalhost && (
+              <button
+                type="button"
+                onClick={() => demoEndAction.mutation.mutate(undefined)}
+                disabled={demoEndAction.mutation.isPending}
+                className="rounded-full border border-foreground/25 px-4 py-2.5 text-xs font-bold text-foreground/80 transition hover:bg-foreground/10"
+              >
+                Test: Direkt zum Endstand
+              </button>
+            )}
+          </div>
+          <ErrorLine error={error || demoEndAction.error} />
         </>
       ) : (
-        <p className="mt-8 text-foreground/80">Gleich geht’s los – die Spielleitung startet das Quiz.</p>
+        <p className="mt-8 text-foreground/80">{t.hostWillStart}</p>
       )}
     </section>
   );
@@ -409,6 +431,7 @@ function Playing({
   const reveal = useServerFn(revealAnswer);
   const next = useServerFn(nextQuestion);
   const setCorrect = useServerFn(setAnswerCorrect);
+  const { t } = useLocale();
   const answer = useGameAction(state.code, (given: string) => submit({ data: { ...creds, given } }));
   const revealAction = useGameAction(state.code, () => reveal({ data: creds }));
   const nextAction = useGameAction(state.code, () => next({ data: creds }));
@@ -437,14 +460,12 @@ function Playing({
     <section>
       <div className="mb-4 flex items-center justify-between gap-4 text-sm">
         <span className="font-bold tracking-widest text-accent uppercase">{question.category}</span>
-        <span className="text-foreground/70">
-          Frage {number} von {state.total}
-        </span>
+        <span className="text-foreground/70">{t.questionProgress(number, state.total)}</span>
       </div>
       <div
         className="mb-6 h-1.5 overflow-hidden rounded-full bg-foreground/15"
         role="progressbar"
-        aria-label="Fortschritt"
+        aria-label={t.progressLabel}
         aria-valuemin={0}
         aria-valuemax={state.total}
         aria-valuenow={number}
@@ -487,9 +508,9 @@ function Playing({
                     </span>
                     <span className="min-w-0">{option}</span>
                     {state.revealed && isCorrect ? (
-                      <Check className="size-5 shrink-0 text-success" aria-label="richtig" />
+                      <Check className="size-5 shrink-0 text-success" aria-label={t.correctAria} />
                     ) : state.revealed && isPicked ? (
-                      <X className="size-5 shrink-0 text-destructive" aria-label="falsch" />
+                      <X className="size-5 shrink-0 text-destructive" aria-label={t.wrongAria} />
                     ) : (
                       <span />
                     )}
@@ -506,13 +527,13 @@ function Playing({
               onChange={(event) => setTyped(event.target.value)}
               disabled={locked}
               autoComplete="off"
-              aria-label="Deine Antwort"
-              placeholder="Deine Antwort"
+              aria-label={t.yourAnswerPlaceholder}
+              placeholder={t.yourAnswerPlaceholder}
               className={cn(fieldClass, "flex-1")}
             />
             {!locked && (
               <button type="submit" disabled={!typed.trim()} className={primaryButton}>
-                Antworten
+                {t.submitAnswer}
               </button>
             )}
           </form>
@@ -531,21 +552,21 @@ function Playing({
                 >
                   {state.myAnswer?.correct ? <Check className="size-5" /> : <X className="size-5" />}
                   {state.myAnswer?.correct
-                    ? "Richtig!"
+                    ? t.resultCorrect
                     : state.myAnswer
-                      ? "Leider falsch."
-                      : "Keine Antwort abgegeben."}
+                      ? t.resultWrong
+                      : t.resultNoAnswer}
                 </p>
               )}
               <p className={cn("text-muted-foreground", !isHost && "mt-1", isHost && "text-lg")}>
-                Lösung:{" "}
+                {t.solutionLabel}{" "}
                 <span className="font-bold text-card-foreground">{state.solution?.text}</span>
               </p>
             </>
           ) : (
             <p className="text-muted-foreground">
-              {given !== undefined ? "Antwort ist drin – warte auf die anderen. " : ""}
-              {answeredCount} von {state.players.length} haben geantwortet.
+              {given !== undefined ? t.answerSubmitted : ""}
+              {t.answeredCount(answeredCount, state.players.length)}
             </p>
           )}
         </div>
@@ -553,7 +574,7 @@ function Playing({
         {isHost && state.revealed && state.players.length > 0 && (
           <div className="mt-5 rounded-2xl border border-border/80 bg-secondary/45 p-4">
             <p className="text-xs font-bold tracking-wider text-muted-foreground uppercase">
-              Antworten der Runde (klicken zum Korrigieren)
+              {t.reviewTitle}
             </p>
             <ul className="mt-2.5 grid gap-2">
               {state.players.map((player) => {
@@ -566,7 +587,7 @@ function Playing({
                     <div className="min-w-0">
                       <span className="font-bold">{player.name}:</span>{" "}
                       <span className={ans ? "text-card-foreground" : "text-muted-foreground italic"}>
-                        {ans ? `„${ans.given}“` : "Keine Antwort"}
+                        {ans ? `„${ans.given}“` : t.noAnswerGiven}
                       </span>
                     </div>
                     {ans && (
@@ -587,7 +608,7 @@ function Playing({
                         )}
                       >
                         {ans.correct ? <Check className="size-3.5" /> : <X className="size-3.5" />}
-                        {ans.correct ? "Richtig" : "Falsch"}
+                        {ans.correct ? t.markCorrect : t.markWrong}
                       </button>
                     )}
                   </li>
@@ -608,7 +629,7 @@ function Playing({
                   disabled={revealAction.mutation.isPending}
                   className="rounded-full border-2 border-primary px-5 py-2 text-sm font-bold text-primary transition hover:bg-primary/10 focus-visible:ring-3 focus-visible:ring-ring focus-visible:outline-hidden disabled:opacity-50"
                 >
-                  Jetzt auflösen
+                  {t.revealNow}
                 </button>
                 <ErrorLine error={revealAction.error} />
               </>
@@ -622,14 +643,12 @@ function Playing({
                     disabled={nextAction.mutation.isPending}
                     className={primaryButton}
                   >
-                    {isLast ? "Endstand zeigen" : "Nächste Frage"}
+                    {isLast ? t.showFinal : t.nextQuestion}
                   </button>
                   <ErrorLine error={nextAction.error} />
                 </>
               ) : (
-                <p className="text-sm text-muted-foreground">
-                  Die Spielleitung startet gleich die nächste Frage.
-                </p>
+                <p className="text-sm text-muted-foreground">{t.hostWillAdvance}</p>
               ))}
           </div>
 
@@ -647,20 +666,114 @@ function Playing({
 }
 
 function Finished({ state }: { state: GameState }) {
+  const { t } = useLocale();
   const me = state.players.find((p) => p.id === state.me?.id);
+  const ranked = rank(state.players);
+  const winners = ranked.filter((p) => p.rank === 1);
+  const topWinner = winners[0];
+
   return (
-    <section className="text-center">
-      <p className="text-sm font-bold tracking-[0.3em] text-accent uppercase">Endstand</p>
-      <h1 className="mt-4 font-display text-5xl font-bold sm:text-6xl">
-        {me ? `${me.score} von ${state.total}` : "Das war’s!"}
-      </h1>
-      <p className="mt-3 text-lg text-foreground/80">Frohe Weihnachten – und danke fürs Mitspielen!</p>
-      <div className="mt-8 text-left">
-        <Leaderboard players={state.players} meId={state.me?.id ?? null} title="Endstand" />
+    <section className="relative text-center">
+      <ConfettiCelebration />
+
+      <div style={{ animation: "winner-pop 0.65s cubic-bezier(0.22, 1, 0.36, 1) both" }}>
+        <div className="mx-auto mb-4 flex size-16 items-center justify-center rounded-full border border-accent/50 bg-accent/20 text-accent shadow-lg">
+          <Trophy className="size-8" />
+        </div>
+        <p className="text-sm font-bold tracking-[0.3em] text-accent uppercase">{t.finalTitle}</p>
+        <h1 className="mt-3 font-display text-5xl font-bold sm:text-6xl">
+          {me ? t.finalScore(me.score, state.total) : t.finalDone}
+        </h1>
+        <p className="mt-3 text-lg text-foreground/80">{t.finalThanks}</p>
+      </div>
+
+      {topWinner && (
+        <div
+          style={{ animation: "winner-pop 0.7s 0.15s cubic-bezier(0.22, 1, 0.36, 1) both" }}
+          className="mt-8 rounded-3xl border-2 border-accent/70 bg-card p-6 text-card-foreground shadow-2xl"
+        >
+          <p className="inline-flex items-center gap-1.5 text-xs font-bold tracking-[0.2em] text-primary uppercase">
+            <Crown className="size-4 text-accent" />
+            {winners.length === 1 ? t.winnerSingle : t.winnerTie}
+          </p>
+          <p className="mt-2 font-display text-3xl font-bold text-card-foreground sm:text-4xl">
+            {winners.map((w) => w.name).join(" & ")}
+          </p>
+          <p className="mt-1 text-sm font-bold text-muted-foreground">
+            {topWinner.score} {topWinner.score === 1 ? t.pointSingular : t.pointPlural}
+          </p>
+        </div>
+      )}
+
+      <div
+        style={{ animation: "winner-pop 0.7s 0.28s cubic-bezier(0.22, 1, 0.36, 1) both" }}
+        className="mt-6 text-left"
+      >
+        <Leaderboard
+          players={state.players}
+          meId={state.me?.id ?? null}
+          title={t.finalTitle}
+        />
       </div>
       <Link to="/" className={cn(primaryButton, "mt-10")}>
-        Neues Spiel
+        {t.newGameButton}
       </Link>
     </section>
+  );
+}
+
+const CONFETTI_PIECES = Array.from({ length: 28 }, (_, i) => ({
+  id: i,
+  left: ((i * 37) % 94) + 3,
+  delay: (i % 7) * 0.22,
+  duration: 3.4 + (i % 5) * 0.55,
+  sway: ((i % 2 === 0 ? 1 : -1) * (25 + (i % 4) * 18)),
+  spin: (i % 2 === 0 ? 1 : -1) * (360 + (i % 3) * 180),
+  symbol: i % 4 === 0 ? "✨" : i % 4 === 1 ? "⭐" : null,
+  color:
+    i % 3 === 0
+      ? "bg-accent"
+      : i % 3 === 1
+        ? "bg-primary"
+        : "bg-foreground/90",
+}));
+
+function ConfettiCelebration() {
+  return (
+    <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-50 overflow-hidden">
+      {CONFETTI_PIECES.map((p) =>
+        p.symbol ? (
+          <span
+            key={p.id}
+            style={
+              {
+                left: `${p.left}%`,
+                top: "-2rem",
+                "--sway": `${p.sway}px`,
+                "--spin": `${p.spin}deg`,
+                animation: `confetti-fall ${p.duration}s ${p.delay}s ease-in forwards`,
+              } as CSSProperties
+            }
+            className="fixed text-lg select-none sm:text-xl"
+          >
+            {p.symbol}
+          </span>
+        ) : (
+          <span
+            key={p.id}
+            style={
+              {
+                left: `${p.left}%`,
+                top: "-1.5rem",
+                "--sway": `${p.sway}px`,
+                "--spin": `${p.spin}deg`,
+                animation: `confetti-fall ${p.duration}s ${p.delay}s ease-in forwards`,
+              } as CSSProperties
+            }
+            className={cn("fixed h-3 w-2 rounded-xs", p.color)}
+          />
+        ),
+      )}
+    </div>
   );
 }

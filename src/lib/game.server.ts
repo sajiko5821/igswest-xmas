@@ -1,5 +1,6 @@
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { checkAnswer } from "./check-answer";
+import type { Locale } from "./i18n";
 import { questions } from "./quiz-data.server";
 import { scoreOf } from "./scoring";
 
@@ -62,7 +63,141 @@ async function addPlayer(gameId: string, code: string, name: string): Promise<Se
 
 const HOST_PLAYER_NAME = "__HOST__";
 
+type LocalPlayer = { id: string; name: string; token: string };
+type LocalAnswer = { playerId: string; questionIndex: number; given: string; correct: boolean };
+type LocalGame = {
+  id: string;
+  code: string;
+  status: "lobby" | "playing" | "finished";
+  current_index: number;
+  revealed: boolean;
+  host_player_id: string;
+  players: LocalPlayer[];
+  answers: LocalAnswer[];
+};
+
+const globalStore = globalThis as typeof globalThis & {
+  __localQuizGames?: Map<string, LocalGame>;
+};
+
+function localGames(): Map<string, LocalGame> {
+  if (!globalStore.__localQuizGames) {
+    globalStore.__localQuizGames = new Map();
+  }
+  return globalStore.__localQuizGames;
+}
+
+function isLocalDemoMode(): boolean {
+  return !process.env["SUPABASE_URL"] || !process.env["SUPABASE_SERVICE_ROLE_KEY"];
+}
+
+function findLocalGameById(gameId: string): LocalGame | undefined {
+  for (const g of localGames().values()) {
+    if (g.id === gameId) return g;
+  }
+  return undefined;
+}
+
+function buildGameState(
+  game: {
+    id: string;
+    code: string;
+    status: string;
+    current_index: number;
+    revealed: boolean;
+    host_player_id: string | null;
+  },
+  players: { id: string; name: string; token: string }[],
+  answers: { playerId: string; questionIndex: number; given: string; correct: boolean }[],
+  who: { playerId: string; token: string } | null,
+  locale: Locale,
+): GameState {
+  const status = game.status as GameState["status"];
+  const finished = status === "finished";
+  const revealed = game.revealed || finished;
+  const index = game.current_index;
+  const mePlayer = who ? players.find((p) => p.id === who.playerId && p.token === who.token) : null;
+  const activePlayers = players.filter((p) => p.id !== game.host_player_id);
+  const question = status === "playing" ? questions[index] : undefined;
+  const mine = mePlayer
+    ? answers.find((a) => a.playerId === mePlayer.id && a.questionIndex === index)
+    : undefined;
+  const isHost = mePlayer?.id === game.host_player_id;
+  const localized = question?.locales[locale] ?? question?.locales.de;
+
+  return {
+    gameId: game.id,
+    code: game.code,
+    status,
+    currentIndex: index,
+    total: questions.length,
+    revealed,
+    me: mePlayer ? { id: mePlayer.id, name: mePlayer.name, isHost } : null,
+    players: activePlayers.map((p) => {
+      const currentAnswer =
+        isHost && revealed
+          ? answers.find((a) => a.playerId === p.id && a.questionIndex === index)
+          : undefined;
+      return {
+        id: p.id,
+        name: p.name,
+        score: scoreOf(p.id, answers, index, revealed),
+        answered: answers.some((a) => a.playerId === p.id && a.questionIndex === index),
+        ...(isHost && revealed
+          ? {
+              answer: currentAnswer
+                ? { given: currentAnswer.given, correct: currentAnswer.correct }
+                : null,
+            }
+          : {}),
+      };
+    }),
+    // Only players in the game see questions; solutions only once revealed.
+    question:
+      question && localized && mePlayer
+        ? {
+            category: localized.category,
+            text: localized.question,
+            type: question.type,
+            options: question.type === "choice" ? question.locales[locale].options : [],
+          }
+        : null,
+    myAnswer:
+      mine && question ? { given: mine.given, correct: revealed ? mine.correct : null } : null,
+    solution:
+      question && mePlayer && revealed
+        ? question.type === "choice"
+          ? {
+              text: question.locales[locale].options[question.correctIndex] ?? "",
+              correctIndex: question.correctIndex,
+            }
+          : { text: question.locales[locale].solution, correctIndex: null }
+        : null,
+  };
+}
+
 export async function createGame(): Promise<SessionResult> {
+  if (isLocalDemoMode()) {
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const code = newCode();
+      if (localGames().has(code)) continue;
+      const gameId = crypto.randomUUID();
+      const playerId = crypto.randomUUID();
+      const token = crypto.randomUUID();
+      localGames().set(code, {
+        id: gameId,
+        code,
+        status: "lobby",
+        current_index: 0,
+        revealed: false,
+        host_player_id: playerId,
+        players: [{ id: playerId, name: HOST_PLAYER_NAME, token }],
+        answers: [],
+      });
+      return { ok: true, session: { gameId, code, playerId, token } };
+    }
+    return fail("create game", "no free code");
+  }
   for (let attempt = 0; attempt < 5; attempt++) {
     const code = newCode();
     const { data: game, error } = await supabaseAdmin
@@ -87,6 +222,20 @@ export async function createGame(): Promise<SessionResult> {
 }
 
 export async function joinGame(code: string, name: string): Promise<SessionResult> {
+  if (isLocalDemoMode()) {
+    const game = localGames().get(code);
+    if (!game) return { ok: false, error: "Zu diesem Code gibt es kein Spiel." };
+    if (game.status !== "lobby") {
+      return { ok: false, error: "Dieses Spiel hat schon begonnen." };
+    }
+    if (game.players.some((p) => p.name.toLowerCase() === name.toLowerCase())) {
+      return { ok: false, error: "Dieser Name ist in diesem Spiel schon vergeben." };
+    }
+    const playerId = crypto.randomUUID();
+    const token = crypto.randomUUID();
+    game.players.push({ id: playerId, name, token });
+    return { ok: true, session: { gameId: game.id, code, playerId, token } };
+  }
   const { data: game, error } = await supabaseAdmin
     .from("games")
     .select("id, status")
@@ -103,7 +252,13 @@ export async function joinGame(code: string, name: string): Promise<SessionResul
 export async function getState(
   code: string,
   who: { playerId: string; token: string } | null,
+  locale: Locale = "de",
 ): Promise<GameState | null> {
+  if (isLocalDemoMode()) {
+    const game = localGames().get(code);
+    if (!game) return null;
+    return buildGameState(game, game.players, game.answers, who, locale);
+  }
   const { data: game, error } = await supabaseAdmin
     .from("games")
     .select("id, code, status, current_index, revealed, host_player_id")
@@ -135,68 +290,7 @@ export async function getState(
     correct: a.correct,
   }));
 
-  const status = game.status as GameState["status"];
-  const finished = status === "finished";
-  const revealed = game.revealed || finished;
-  const index = game.current_index;
-  const mePlayer = who ? players.find((p) => p.id === who.playerId && p.token === who.token) : null;
-  const activePlayers = players.filter((p) => p.id !== game.host_player_id);
-  const question = status === "playing" ? questions[index] : undefined;
-  const mine = mePlayer
-    ? answers.find((a) => a.playerId === mePlayer.id && a.questionIndex === index)
-    : undefined;
-
-  const isHost = mePlayer?.id === game.host_player_id;
-
-  return {
-    gameId: game.id,
-    code: game.code,
-    status,
-    currentIndex: index,
-    total: questions.length,
-    revealed,
-    me: mePlayer ? { id: mePlayer.id, name: mePlayer.name, isHost } : null,
-    players: activePlayers.map((p) => {
-      const currentAnswer =
-        isHost && revealed
-          ? answers.find((a) => a.playerId === p.id && a.questionIndex === index)
-          : undefined;
-      return {
-        id: p.id,
-        name: p.name,
-        score: scoreOf(p.id, answers, index, revealed),
-        answered: answers.some((a) => a.playerId === p.id && a.questionIndex === index),
-        ...(isHost && revealed
-          ? {
-              answer: currentAnswer
-                ? { given: currentAnswer.given, correct: currentAnswer.correct }
-                : null,
-            }
-          : {}),
-      };
-    }),
-    // Only players in the game see questions; solutions only once revealed.
-    question:
-      question && mePlayer
-        ? {
-            category: question.category,
-            text: question.question,
-            type: question.type,
-            options: question.type === "choice" ? question.options : [],
-          }
-        : null,
-    myAnswer:
-      mine && question ? { given: mine.given, correct: revealed ? mine.correct : null } : null,
-    solution:
-      question && mePlayer && revealed
-        ? question.type === "choice"
-          ? {
-              text: question.options[question.correctIndex] ?? "",
-              correctIndex: question.correctIndex,
-            }
-          : { text: question.solution, correctIndex: null }
-        : null,
-  };
+  return buildGameState(game, players, answers, who, locale);
 }
 
 async function authorize(creds: Credentials) {
@@ -227,6 +321,18 @@ const NOT_IN_GAME: ActionResult = { ok: false, error: "Du bist nicht in diesem S
 const HOST_ONLY: ActionResult = { ok: false, error: "Das kann nur die Spielleitung." };
 
 export async function startGame(creds: Credentials): Promise<ActionResult> {
+  if (isLocalDemoMode()) {
+    const game = findLocalGameById(creds.gameId);
+    const player = game?.players.find((p) => p.id === creds.playerId && p.token === creds.token);
+    if (!game || !player) return NOT_IN_GAME;
+    if (game.host_player_id !== player.id) return HOST_ONLY;
+    if (game.status === "lobby") {
+      game.status = "playing";
+      game.current_index = 0;
+      game.revealed = false;
+    }
+    return { ok: true };
+  }
   const auth = await authorize(creds);
   if (!auth) return NOT_IN_GAME;
   if (!auth.isHost) return HOST_ONLY;
@@ -240,6 +346,43 @@ export async function startGame(creds: Credentials): Promise<ActionResult> {
 }
 
 export async function submitAnswer(creds: Credentials, given: string): Promise<ActionResult> {
+  if (isLocalDemoMode()) {
+    const game = findLocalGameById(creds.gameId);
+    const player = game?.players.find((p) => p.id === creds.playerId && p.token === creds.token);
+    if (!game || !player) return NOT_IN_GAME;
+    if (game.host_player_id === player.id) {
+      return { ok: false, error: "Die Spielleitung spielt nicht mit." };
+    }
+    const question = questions[game.current_index];
+    if (game.status !== "playing" || game.revealed || !question) {
+      return { ok: false, error: "Diese Frage ist schon abgeschlossen." };
+    }
+    if (
+      game.answers.some(
+        (a) => a.playerId === creds.playerId && a.questionIndex === game.current_index,
+      )
+    ) {
+      return { ok: false, error: "Du hast schon geantwortet." };
+    }
+    const correct =
+      question.type === "choice"
+        ? (["de", "en", "es"] as const).some(
+            (loc) => question.locales[loc].options.indexOf(given) === question.correctIndex,
+          )
+        : checkAnswer(given, question.answer);
+    game.answers.push({
+      playerId: creds.playerId,
+      questionIndex: game.current_index,
+      given,
+      correct,
+    });
+    const activeCount = game.players.filter((p) => p.id !== game.host_player_id).length;
+    const answeredCount = game.answers.filter((a) => a.questionIndex === game.current_index).length;
+    if (activeCount > 0 && answeredCount >= activeCount) {
+      game.revealed = true;
+    }
+    return { ok: true };
+  }
   const auth = await authorize(creds);
   if (!auth) return NOT_IN_GAME;
   if (auth.isHost) return { ok: false, error: "Die Spielleitung spielt nicht mit." };
@@ -250,7 +393,9 @@ export async function submitAnswer(creds: Credentials, given: string): Promise<A
   }
   const correct =
     question.type === "choice"
-      ? question.options.indexOf(given) === question.correctIndex
+      ? (["de", "en", "es"] as const).some(
+          (loc) => question.locales[loc].options.indexOf(given) === question.correctIndex,
+        )
       : checkAnswer(given, question.answer);
   const { error } = await supabaseAdmin.from("answers").insert({
     game_id: game.id,
@@ -294,6 +439,14 @@ export async function submitAnswer(creds: Credentials, given: string): Promise<A
 }
 
 export async function revealAnswer(creds: Credentials): Promise<ActionResult> {
+  if (isLocalDemoMode()) {
+    const game = findLocalGameById(creds.gameId);
+    const player = game?.players.find((p) => p.id === creds.playerId && p.token === creds.token);
+    if (!game || !player) return NOT_IN_GAME;
+    if (game.host_player_id !== player.id) return HOST_ONLY;
+    if (game.status === "playing") game.revealed = true;
+    return { ok: true };
+  }
   const auth = await authorize(creds);
   if (!auth) return NOT_IN_GAME;
   if (!auth.isHost) return HOST_ONLY;
@@ -308,6 +461,20 @@ export async function revealAnswer(creds: Credentials): Promise<ActionResult> {
 }
 
 export async function nextQuestion(creds: Credentials): Promise<ActionResult> {
+  if (isLocalDemoMode()) {
+    const game = findLocalGameById(creds.gameId);
+    const player = game?.players.find((p) => p.id === creds.playerId && p.token === creds.token);
+    if (!game || !player) return NOT_IN_GAME;
+    if (game.host_player_id !== player.id) return HOST_ONLY;
+    if (game.status !== "playing" || !game.revealed) return { ok: true };
+    if (game.current_index + 1 >= questions.length) {
+      game.status = "finished";
+    } else {
+      game.current_index += 1;
+      game.revealed = false;
+    }
+    return { ok: true };
+  }
   const auth = await authorize(creds);
   if (!auth) return NOT_IN_GAME;
   if (!auth.isHost) return HOST_ONLY;
@@ -332,6 +499,20 @@ export async function setAnswerCorrect(
   targetPlayerId: string,
   correct: boolean,
 ): Promise<ActionResult> {
+  if (isLocalDemoMode()) {
+    const game = findLocalGameById(creds.gameId);
+    const player = game?.players.find((p) => p.id === creds.playerId && p.token === creds.token);
+    if (!game || !player) return NOT_IN_GAME;
+    if (game.host_player_id !== player.id) return HOST_ONLY;
+    if (game.status !== "playing" || !game.revealed) {
+      return { ok: false, error: "Antworten können erst nach dem Auflösen bewertet werden." };
+    }
+    const answer = game.answers.find(
+      (a) => a.playerId === targetPlayerId && a.questionIndex === game.current_index,
+    );
+    if (answer) answer.correct = correct;
+    return { ok: true };
+  }
   const auth = await authorize(creds);
   if (!auth) return NOT_IN_GAME;
   if (!auth.isHost) return HOST_ONLY;
@@ -346,5 +527,36 @@ export async function setAnswerCorrect(
     .eq("player_id", targetPlayerId)
     .eq("question_index", game.current_index);
   if (error) fail("set answer correct", error);
+  return { ok: true };
+}
+
+export async function finishGameDemo(creds: Credentials): Promise<ActionResult> {
+  if (!isLocalDemoMode()) {
+    return { ok: false, error: "Nur im lokalen Testmodus verfügbar." };
+  }
+  const game = findLocalGameById(creds.gameId);
+  const player = game?.players.find((p) => p.id === creds.playerId && p.token === creds.token);
+  if (!game || !player) return NOT_IN_GAME;
+  if (game.host_player_id !== player.id) return HOST_ONLY;
+
+  const hasPlayers = game.players.some((p) => p.id !== game.host_player_id);
+  if (!hasPlayers) {
+    const demoPlayers: [string, number][] = [
+      ["Frau Müller", 13],
+      ["Herr Schmidt", 11],
+      ["Team 8b", 11],
+      ["Frau Weber", 8],
+    ];
+    for (const [name, score] of demoPlayers) {
+      const pid = crypto.randomUUID();
+      game.players.push({ id: pid, name, token: crypto.randomUUID() });
+      for (let q = 0; q < score; q++) {
+        game.answers.push({ playerId: pid, questionIndex: q, given: "Demo", correct: true });
+      }
+    }
+  }
+  game.current_index = questions.length - 1;
+  game.status = "finished";
+  game.revealed = true;
   return { ok: true };
 }

@@ -5,7 +5,8 @@ import { useState, type FormEvent } from "react";
 
 import { createGame } from "@/lib/game.functions";
 import { saveSession } from "@/lib/game-session";
-import { QUIZ_CATEGORIES, QUIZ_NAME, QUIZ_QUESTION_COUNT } from "@/lib/quiz-meta";
+import { useLocale } from "@/lib/i18n";
+import { QUIZ_NAME } from "@/lib/quiz-meta";
 import { fieldClass, primaryButton } from "@/components/quiz-styles";
 
 const description =
@@ -28,6 +29,7 @@ export const Route = createFileRoute("/")({
 function Index() {
   const navigate = useNavigate();
   const create = useServerFn(createGame);
+  const { t } = useLocale();
   const [code, setCode] = useState("");
 
   const createMutation = useMutation({
@@ -39,7 +41,7 @@ function Index() {
     },
   });
   const error = createMutation.isError
-    ? "Das hat gerade nicht geklappt. Bitte versuch es noch einmal."
+    ? t.genericError
     : createMutation.data && !createMutation.data.ok
       ? createMutation.data.error
       : null;
@@ -55,17 +57,15 @@ function Index() {
   };
 
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-2xl flex-col justify-center px-4 py-10">
+    <main className="mx-auto flex min-h-[calc(100vh-4rem)] w-full max-w-2xl flex-col justify-center px-4 py-8">
       <header className="text-center">
-        <p className="text-sm font-bold tracking-[0.3em] text-accent uppercase">Live gegeneinander</p>
+        <p className="text-sm font-bold tracking-[0.3em] text-accent uppercase">{t.eyebrow}</p>
         <h1 className="mt-4 font-display text-5xl leading-tight font-bold text-balance sm:text-6xl">
-          {QUIZ_NAME}
+          {t.quizName}
         </h1>
-        <p className="mx-auto mt-5 max-w-md text-lg text-foreground/80">
-          {QUIZ_QUESTION_COUNT} Fragen, ein Ziel: Wer holt sich die Weihnachtskrone der IGS West?
-        </p>
+        <p className="mx-auto mt-5 max-w-md text-lg text-foreground/80">{t.homeSubtitle}</p>
         <ul className="mt-6 flex flex-wrap justify-center gap-2">
-          {QUIZ_CATEGORIES.map((category) => (
+          {t.categories.map((category) => (
             <li
               key={category}
               className="rounded-full border border-accent/50 px-4 py-1.5 text-sm font-medium text-accent"
@@ -81,10 +81,8 @@ function Index() {
           onSubmit={onCreate}
           className="flex flex-col gap-3 rounded-3xl bg-card p-6 text-card-foreground shadow-2xl"
         >
-          <h2 className="font-display text-2xl font-bold">Neues Spiel</h2>
-          <p className="text-sm text-muted-foreground">
-            Du leitest die Runde, steuerst die Fragen und lädst die anderen per Code ein.
-          </p>
+          <h2 className="font-display text-2xl font-bold">{t.newGameTitle}</h2>
+          <p className="text-sm text-muted-foreground">{t.newGameDesc}</p>
           {error && (
             <p role="alert" className="text-sm font-medium text-destructive">
               {error}
@@ -95,7 +93,7 @@ function Index() {
             disabled={createMutation.isPending}
             className={`${primaryButton} mt-auto`}
           >
-            Spiel erstellen
+            {t.createGame}
           </button>
         </form>
 
@@ -103,12 +101,10 @@ function Index() {
           onSubmit={onJoin}
           className="flex flex-col gap-3 rounded-3xl bg-card p-6 text-card-foreground shadow-2xl"
         >
-          <h2 className="font-display text-2xl font-bold">Mitspielen</h2>
-          <p className="text-sm text-muted-foreground">
-            Gib den Code ein, den dir die Spielleitung genannt hat.
-          </p>
+          <h2 className="font-display text-2xl font-bold">{t.joinTitle}</h2>
+          <p className="text-sm text-muted-foreground">{t.joinDesc}</p>
           <label className="mt-1 text-sm font-bold" htmlFor="join-code">
-            Spielcode
+            {t.gameCodeLabel}
           </label>
           <input
             id="join-code"
@@ -124,7 +120,7 @@ function Index() {
             disabled={code.trim().length !== 4}
             className={`${primaryButton} mt-auto`}
           >
-            Beitreten
+            {t.joinButton}
           </button>
         </form>
       </div>

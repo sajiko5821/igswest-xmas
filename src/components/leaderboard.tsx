@@ -1,21 +1,24 @@
+import { useLocale } from "@/lib/i18n";
 import { rank } from "@/lib/scoring";
 import { cn } from "@/lib/utils";
 
 export function Leaderboard({
   players,
   meId,
-  title = "Rangliste",
+  title,
 }: {
   players: { id: string; name: string; score: number }[];
   meId: string | null;
   title?: string;
 }) {
+  const { t } = useLocale();
+  const heading = title ?? t.leaderboardTitle;
   return (
     <section
-      aria-label={title}
+      aria-label={heading}
       className="rounded-3xl bg-card p-6 text-card-foreground shadow-2xl"
     >
-      <h2 className="font-display text-xl font-bold">{title}</h2>
+      <h2 className="font-display text-xl font-bold">{heading}</h2>
       <ol className="mt-3 grid gap-2">
         {rank(players).map((player) => (
           <li
@@ -30,10 +33,10 @@ export function Leaderboard({
             </span>
             <span className="min-w-0 truncate">
               {player.name}
-              {player.id === meId && " (du)"}
+              {player.id === meId && t.youSuffix}
             </span>
             <span className="shrink-0 font-bold">
-              {player.score} {player.score === 1 ? "Punkt" : "Punkte"}
+              {player.score} {player.score === 1 ? t.pointSingular : t.pointPlural}
             </span>
           </li>
         ))}
