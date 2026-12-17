@@ -1,196 +1,90 @@
-# Igswest Xmas
+<h1 align="center">Das große Weihnachtsquiz – IGS West</h1>
 
-Kategorie 1: Film 
+<p align="center">
+  <strong>Live-Multiplayer-Weihnachtsquiz für die Weihnachtsfeier der IGS West</strong><br>
+  15 Fragen, ein Ziel: Wer holt sich die Weihnachtskrone der IGS West?
+</p>
 
-Frage 1 (Multiple-Choice): In Tatsächlich … Liebe spielt Billy Mack eine weihnachtliche Coverversion eines alten Hits. Wie heißt dieser Song?
+<p align="center">
+  <img src="https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=white" alt="React 19">
+  <img src="https://img.shields.io/badge/TypeScript-5.8-3178C6?logo=typescript&logoColor=white" alt="TypeScript">
+  <img src="https://img.shields.io/badge/TanStack_Start-SSR-FF4154?logo=reactquery&logoColor=white" alt="TanStack Start">
+  <img src="https://img.shields.io/badge/Tailwind_CSS-4-06B6D4?logo=tailwindcss&logoColor=white" alt="Tailwind CSS 4">
+  <img src="https://img.shields.io/badge/Supabase-Realtime-3ECF8E?logo=supabase&logoColor=white" alt="Supabase">
+</p>
 
+---
 
-A) Love Is All Around
+## Features
 
+* **Eigene Moderatoren-Ansicht:** Die Spielleitung erstellt mit einem Klick einen neuen Raum (4-stelliger Spielcode), spielt selbst **nicht** mit und steuert den gesamten Ablauf souverän über **„Quiz starten“**, **„Jetzt auflösen“** und **„Nächste Frage“**.
+* **Live-Multiplayer in Echtzeit:** Alle Gäste treten über den 4-stelligen Spielcode oder den Einladungslink bei und spielen gleichzeitig auf dem eigenen Smartphone.
+* **Manuelle Antwort-Korrektur:** Nach dem Auflösen sieht die Spielleitung alle abgegebenen Antworten der Runde und kann Freitext-Antworten bei Tippfehlern oder Synonymen per Klick manuell als **Richtig** oder **Falsch** werten.
+* **Automatische Live-Rangliste:** Punkte werden nach jeder aufgelösten Frage live berechnet; Gleichstände teilen sich den Rang.
+* **Live-Reaktionen:** Über eine dezente Leiste in der Karte können während des Quiz kleine festliche Reaktionen (`🎄`, `🦌`, `❄️`, `⭐`) in Echtzeit an alle im Raum gesendet werden.
+* **Festliches Design:** Ruhiger, weihnachtlicher Hintergrund mit sanft animiertem Schneefall (inkl. Unterstützung für `prefers-reduced-motion`).
 
-B) Christmas Is All Around (richtig)
+---
 
+## Kategorien & Umfang
 
-C) Holiday Is All Around
+Das Quiz umfasst **15 abwechslungsreiche Fragen** (Multiple-Choice & Freitext-Eingabe) aus vier Kategorien:
 
+| Kategorie | Beschreibung |
+|---|---|
+| **Film** | Weihnachtsklassiker & Kultszenen |
+| **Musik** | Beliebte Weihnachtshits & Musikfakten |
+| **Weihnachtstraditionen** | Bräuche, Getränke & Festliches |
+| **Zahlen und Fakten** | Schätz- und Wissensfragen rund ums Fest |
 
-D) December Is All Around
+*(Fragen und Lösungen liegen ausschließlich auf dem Server und werden erst nach dem Auflösen angezeigt.)*
 
+---
 
+## Spielablauf
 
+1. **Spiel erstellen:** Die Spielleitung klickt auf der Startseite unter **„Neues Spiel“** auf **„Spiel erstellen“** und erhält einen 4-stelligen Raumcode.
+2. **Beitreten:** Mitspieler öffnen die Seite, geben den Code ein (oder nutzen den kopierten Link) und tragen ihren Namen ein.
+3. **Spielen & Moderieren:**
+   * Fragen erscheinen zeitgleich auf allen Geräten.
+   * Sobald alle geantwortet haben – oder jederzeit manuell über **„Jetzt auflösen“** – wird die Lösung gezeigt.
+   * Die Spielleitung kann Antworten bei Bedarf nachkorrigieren und mit **„Nächste Frage“** fortfahren.
+4. **Endstand & Reset:** Nach Frage 15 wird die finale Rangliste angezeigt. Für eine neue Runde wird einfach ein neues Spiel mit frischem Code erstellt.
 
-Frage 2 (Antwort eingeben): Wie heißt der kauzige Geizhals aus Charles Dickens’ Eine Weihnachtsgeschichte, der von drei Geistern besucht wird?
+---
 
+## Lokale Entwicklung
 
-Lösung: Ebenezer Scrooge / Scrooge
+### Voraussetzungen
 
+* **Node.js 20+** (oder **Bun**)
+* Ein verbundenes **Supabase / Lovable Cloud**-Projekt
 
+### Setup & Start
 
+```bash
+# Repository klonen
+git clone https://github.com/sajiko5821/igswest-xmas.git
+cd igswest-xmas
 
-Frage 3 (Antwort eingeben): Welcher Film aus dem Jahr 1988 spielt an Heiligabend im Nakatomi Plaza?
+# Abhängigkeiten installieren
+npm install
 
-
-Lösung: Stirb langsam / Die Hard
-
-
-
-
-Frage 4 (Multiple-Choice): Welcher Film aus dem Jahr 1946 mit James Stewart als George Bailey gilt als einer der berühmtesten US-Weihnachtsklassiker?
-
-
-A) Das Wunder von Manhattan
-
-
-B) Ist das Leben nicht schön? (It’s a Wonderful Life) (richtig)
-
-
-C) Der kleine Lord
-
-
-D) Wir sind keine Engel
-
-
-
-
-Frage 5 (Antwort eingeben): In welchem Weihnachtsklassiker von 1989 führt Clark Griswold eine Familie an, bei der von der Beleuchtung bis zum Truthahn fast alles schiefgeht?
-
-
-Lösung: Schöne Bescherung
-
-
-Kategorie 2: Musik (5 Fragen)
-
-Frage 6 (Multiple-Choice): Wie oft sagt Mariah Carey in ihrem Hit All I Want for Christmas Is You das Wort „Christmas“?
-
-
-A) 8-mal
-
-
-B) 11-mal
-
-
-C) 14-mal (richtig)
-
-
-D) 22-mal
-
-
-
-
-Frage 7 (Antwort eingeben): Welches Duo veröffentlichte 1984 den Pop-Klassiker Last Christmas?
-
-
-Lösung: Wham! / Wham
-
-
-
-
-Frage 8 (Multiple-Choice): Welcher Song wurde am 16. Dezember 1965 als allererstes Musikstück von Astronauten aus dem Weltall zur Erde gespielt?
-
-
-A) White Christmas
-
-
-B) Silent Night
-
-
-C) Jingle Bells (richtig)
-
-
-D) Rudolph, the Red-Nosed Reindeer
-
-
-
-
-Frage 9 (Antwort eingeben): Von wem stammt im Original der Weihnachtssong Driving Home for Christmas(1988)?
-
-
-Lösung: Chris Rea
-
-Kategorie 3: Weihnachtstraditionen
-
-Frage 16 (Antwort eingeben): Unter welcher immergrünen Pflanze küsst man sich in vielen englischsprachigen Ländern traditionell in der Weihnachtszeit?
-
-
-Lösung: Mistel / Mistelzweig
-
-
-
-
-Frage 17 (Multiple-Choice): Wie stellt man eine traditionelle Feuerzangenbowle her?
-
-
-A) Ein mit Rum getränkter Zuckerhut wird über heißem Rotwein/Gewürzwein angezündet und schmilzt hinein (richtig)
-
-
-B) Maroni werden über einer offenen Spiritusflamme geröstet
-
-
-C) Glühwein wird mit brennendem Cognac im Glas serviert
-
-
-D) Lebkuchen wird vor dem Essen kurz über einer Kerze erwärmt
-
-
-
-
-Frage 18 (Antwort eingeben): Wie heißt das traditionelle skandinavische Heißgetränk zur Weihnachtszeit mit Mandeln und Rosinen?
-
-
-Lösung: Glögg / Glogg
-
-Kategorie 4: Zahlen und Fakten
-
-Frage 1 (Multiple-Choice): Wie viel Geld wollen die Verbraucher in Deutschland im Schnitt für Weihnachtsgeschenke ausgeben?
-
-A) Rund 145 Euro
-
-
-B) Rund 262 Euro (richtig)
-
-
-C) Rund 480 Euro
-
-
-D) Rund 790 Euro
-
-Frage 5 (Multiple-Choice): Wie viele natürliche Weihnachtsbäume werden pro Jahr in Deutschland schätzungsweise verkauft?
-
-
-A) Rund 3 bis 5 Millionen
-
-
-B) Etwa 16 bis 25 Millionen (richtig)
-
-
-C) Über 60 Millionen
-
-
-D) Weniger als 1 Million
-
-Wie hoch liegt der geschätzte durchschnittliche Glühweinpreis in Deutschland im Winter 2026 laut einer Auswertung von Sparkasse/dpa? 
-
-Lösung: Rund 4,60 Euro
-
-This project was built with [Lovable](https://lovable.dev).
-
-**Live app**: https://igswest-xmas.lovable.app
-
-## Build with Lovable
-
-Continue developing this project in the [Lovable editor](https://lovable.dev/projects/d7a341da-28a3-5753-a907-f5a15ef4d354).
-
-- **Ship faster**: describe what you want to build and Lovable handles the code.
-- **Stay in sync**: every change made in Lovable is committed straight to this repository.
-- **Full ownership**: this code is yours. Push to `main` on GitHub and your changes sync back into Lovable, ready for your next prompt.
-
-## Development
-
-Prefer working locally? You need Node.js and npm — [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating).
-
-```sh
-git clone <this-repository-url>
-cd <repository-name>
-npm i
+# Entwicklungsserver starten
 npm run dev
+```
+
+> **Hinweis zu Umgebungsvariablen:** Für das lokale Erstellen und Spielen von Runden wird neben den öffentlichen `VITE_SUPABASE_*`-Variablen in der `.env` der Server-Key `SUPABASE_SERVICE_ROLE_KEY` benötigt.
+
+### Tests & Build
+
+```bash
+# TypeScript-Check
+npx tsc --noEmit
+
+# Unit-Tests (Vitest)
+npm test
+
+# Produktions-Build
+npm run build
 ```
