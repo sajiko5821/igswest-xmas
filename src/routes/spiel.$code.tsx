@@ -13,6 +13,7 @@ import {
   joinGame,
   nextQuestion,
   revealAnswer,
+  setAnswerCorrect,
   startGame,
   submitAnswer,
 } from "@/lib/game.functions";
@@ -407,9 +408,15 @@ function Playing({
   const submit = useServerFn(submitAnswer);
   const reveal = useServerFn(revealAnswer);
   const next = useServerFn(nextQuestion);
+  const setCorrect = useServerFn(setAnswerCorrect);
   const answer = useGameAction(state.code, (given: string) => submit({ data: { ...creds, given } }));
   const revealAction = useGameAction(state.code, () => reveal({ data: creds }));
   const nextAction = useGameAction(state.code, () => next({ data: creds }));
+  const judgeAction = useGameAction(
+    state.code,
+    ({ targetPlayerId, correct }: { targetPlayerId: string; correct: boolean }) =>
+      setCorrect({ data: { ...creds, targetPlayerId, correct } }),
+  );
   const [typed, setTyped] = useState("");
 
   const question = state.question;
@@ -542,6 +549,54 @@ function Playing({
             </p>
           )}
         </div>
+
+        {isHost && state.revealed && state.players.length > 0 && (
+          <div className="mt-5 rounded-2xl border border-border/80 bg-secondary/45 p-4">
+            <p className="text-xs font-bold tracking-wider text-muted-foreground uppercase">
+              Antworten der Runde (klicken zum Korrigieren)
+            </p>
+            <ul className="mt-2.5 grid gap-2">
+              {state.players.map((player) => {
+                const ans = player.answer;
+                return (
+                  <li
+                    key={player.id}
+                    className="flex items-center justify-between gap-3 rounded-xl bg-card px-3 py-2 text-sm"
+                  >
+                    <div className="min-w-0">
+                      <span className="font-bold">{player.name}:</span>{" "}
+                      <span className={ans ? "text-card-foreground" : "text-muted-foreground italic"}>
+                        {ans ? `„${ans.given}“` : "Keine Antwort"}
+                      </span>
+                    </div>
+                    {ans && (
+                      <button
+                        type="button"
+                        disabled={judgeAction.mutation.isPending}
+                        onClick={() =>
+                          judgeAction.mutation.mutate({
+                            targetPlayerId: player.id,
+                            correct: !ans.correct,
+                          })
+                        }
+                        className={cn(
+                          "inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-bold transition focus-visible:ring-3 focus-visible:ring-ring focus-visible:outline-hidden disabled:opacity-50",
+                          ans.correct
+                            ? "border-success/50 bg-success/15 text-success hover:bg-success/25"
+                            : "border-destructive/40 bg-destructive/10 text-destructive hover:bg-destructive/20",
+                        )}
+                      >
+                        {ans.correct ? <Check className="size-3.5" /> : <X className="size-3.5" />}
+                        {ans.correct ? "Richtig" : "Falsch"}
+                      </button>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+            <ErrorLine error={judgeAction.error} />
+          </div>
+        )}
 
         <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
           <div>

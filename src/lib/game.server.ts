@@ -16,7 +16,13 @@ export type GameState = {
   total: number;
   revealed: boolean;
   me: { id: string; name: string; isHost: boolean } | null;
-  players: { id: string; name: string; score: number; answered: boolean }[];
+  players: {
+    id: string;
+    name: string;
+    score: number;
+    answered: boolean;
+    answer?: { given: string; correct: boolean } | null;
+  }[];
   question: {
     category: string;
     text: string;
@@ -140,6 +146,8 @@ export async function getState(
     ? answers.find((a) => a.playerId === mePlayer.id && a.questionIndex === index)
     : undefined;
 
+  const isHost = mePlayer?.id === game.host_player_id;
+
   return {
     gameId: game.id,
     code: game.code,
@@ -147,15 +155,26 @@ export async function getState(
     currentIndex: index,
     total: questions.length,
     revealed,
-    me: mePlayer
-      ? { id: mePlayer.id, name: mePlayer.name, isHost: mePlayer.id === game.host_player_id }
-      : null,
-    players: activePlayers.map((p) => ({
-      id: p.id,
-      name: p.name,
-      score: scoreOf(p.id, answers, index, revealed),
-      answered: answers.some((a) => a.playerId === p.id && a.questionIndex === index),
-    })),
+    me: mePlayer ? { id: mePlayer.id, name: mePlayer.name, isHost } : null,
+    players: activePlayers.map((p) => {
+      const currentAnswer =
+        isHost && revealed
+          ? answers.find((a) => a.playerId === p.id && a.questionIndex === index)
+          : undefined;
+      return {
+        id: p.id,
+        name: p.name,
+        score: scoreOf(p.id, answers, index, revealed),
+        answered: answers.some((a) => a.playerId === p.id && a.questionIndex === index),
+        ...(isHost && revealed
+          ? {
+              answer: currentAnswer
+                ? { given: currentAnswer.given, correct: currentAnswer.correct }
+                : null,
+            }
+          : {}),
+      };
+    }),
     // Only players in the game see questions; solutions only once revealed.
     question:
       question && mePlayer
@@ -305,5 +324,27 @@ export async function nextQuestion(creds: Credentials): Promise<ActionResult> {
     .eq("id", game.id)
     .eq("current_index", game.current_index);
   if (error) fail("next question", error);
+  return { ok: true };
+}
+
+export async function setAnswerCorrect(
+  creds: Credentials,
+  targetPlayerId: string,
+  correct: boolean,
+): Promise<ActionResult> {
+  const auth = await authorize(creds);
+  if (!auth) return NOT_IN_GAME;
+  if (!auth.isHost) return HOST_ONLY;
+  const { game } = auth;
+  if (game.status !== "playing" || !game.revealed) {
+    return { ok: false, error: "Antworten können erst nach dem Auflösen bewertet werden." };
+  }
+  const { error } = await supabaseAdmin
+    .from("answers")
+    .update({ correct })
+    .eq("game_id", game.id)
+    .eq("player_id", targetPlayerId)
+    .eq("question_index", game.current_index);
+  if (error) fail("set answer correct", error);
   return { ok: true };
 }

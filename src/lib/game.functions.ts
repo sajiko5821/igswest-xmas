@@ -42,3 +42,9 @@ export const revealAnswer = createServerFn({ method: "POST" })
 export const nextQuestion = createServerFn({ method: "POST" })
   .inputValidator((d) => creds.parse(d))
   .handler(({ data }) => game.nextQuestion(data));
+
+export const setAnswerCorrect = createServerFn({ method: "POST" })
+  .inputValidator((d) =>
+    creds.extend({ targetPlayerId: z.uuid(), correct: z.boolean() }).parse(d),
+  )
+  .handler(({ data }) => game.setAnswerCorrect(data, data.targetPlayerId, data.correct));
