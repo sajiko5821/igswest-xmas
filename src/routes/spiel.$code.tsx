@@ -159,73 +159,69 @@ function GamePage() {
     };
     body =
       state.status === "lobby" ? (
-        <Lobby state={state} creds={creds} />
+        <Lobby state={state} creds={creds} onSendReaction={sendReaction} />
       ) : state.status === "playing" ? (
-        <Playing key={state.currentIndex} state={state} creds={creds} />
+        <Playing
+          key={state.currentIndex}
+          state={state}
+          creds={creds}
+          onSendReaction={sendReaction}
+        />
       ) : (
         <Finished state={state} />
       );
   }
 
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-2xl flex-col justify-center px-4 py-10 pb-24">
+    <main className="mx-auto flex min-h-screen w-full max-w-2xl flex-col justify-center px-4 py-10">
       {body}
-      {query.data?.me && (
-        <ReactionsOverlay reactions={floatingReactions} onSend={sendReaction} />
-      )}
+      {query.data?.me && <FloatingReactionsLayer reactions={floatingReactions} />}
     </main>
   );
 }
 
-function ReactionsOverlay({
-  reactions,
-  onSend,
-}: {
-  reactions: FloatingReaction[];
-  onSend: (emoji: string) => void;
-}) {
+function FloatingReactionsLayer({ reactions }: { reactions: FloatingReaction[] }) {
   return (
-    <>
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-0 z-50 overflow-hidden"
-      >
-        {reactions.map((item) => (
-          <span
-            key={item.id}
-            style={
-              {
-                right: `${item.rightOffset}px`,
-                bottom: "60px",
-                "--drift": `${item.drift}px`,
-                animation: "reaction-float 2.2s ease-out forwards",
-              } as CSSProperties
-            }
-            className="fixed text-xl select-none sm:text-2xl"
-          >
-            {item.emoji}
-          </span>
-        ))}
-      </div>
+    <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-50 overflow-hidden">
+      {reactions.map((item) => (
+        <span
+          key={item.id}
+          style={
+            {
+              right: `${item.rightOffset}px`,
+              bottom: "96px",
+              "--drift": `${item.drift}px`,
+              animation: "reaction-float 2.2s ease-out forwards",
+            } as CSSProperties
+          }
+          className="fixed text-xl select-none sm:text-2xl"
+        >
+          {item.emoji}
+        </span>
+      ))}
+    </div>
+  );
+}
 
-      <div
-        aria-label="Live-Reaktionen senden"
-        className="fixed right-4 bottom-4 z-40 flex items-center gap-0.5 rounded-full border border-border/60 bg-card/75 px-1.5 py-1 shadow-lg backdrop-blur-md"
-      >
-        {REACTIONS.map((r) => (
-          <button
-            key={r.emoji}
-            type="button"
-            onClick={() => onSend(r.emoji)}
-            aria-label={r.label}
-            title={r.label}
-            className="flex size-8 items-center justify-center rounded-full text-base transition hover:scale-110 hover:bg-secondary/80 active:scale-95 focus-visible:ring-3 focus-visible:ring-ring focus-visible:outline-hidden"
-          >
-            {r.emoji}
-          </button>
-        ))}
-      </div>
-    </>
+function ReactionBar({ onSend }: { onSend: (emoji: string) => void }) {
+  return (
+    <div
+      aria-label="Live-Reaktionen senden"
+      className="ml-auto flex items-center gap-0.5 rounded-full border border-border/70 bg-secondary/70 px-1.5 py-1"
+    >
+      {REACTIONS.map((r) => (
+        <button
+          key={r.emoji}
+          type="button"
+          onClick={() => onSend(r.emoji)}
+          aria-label={r.label}
+          title={r.label}
+          className="flex size-8 items-center justify-center rounded-full text-base transition hover:scale-110 hover:bg-card active:scale-95 focus-visible:ring-3 focus-visible:ring-ring focus-visible:outline-hidden"
+        >
+          {r.emoji}
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -320,7 +316,15 @@ function JoinForm({
   );
 }
 
-function Lobby({ state, creds }: { state: GameState; creds: Creds }) {
+function Lobby({
+  state,
+  creds,
+  onSendReaction,
+}: {
+  state: GameState;
+  creds: Creds;
+  onSendReaction: (emoji: string) => void;
+}) {
   const start = useServerFn(startGame);
   const { mutation, error } = useGameAction(state.code, () => start({ data: creds }));
   const [copied, setCopied] = useState(false);
@@ -353,7 +357,10 @@ function Lobby({ state, creds }: { state: GameState; creds: Creds }) {
       </button>
 
       <div className="mt-8 rounded-3xl bg-card p-6 text-left text-card-foreground shadow-2xl">
-        <h2 className="font-display text-xl font-bold">Mit dabei ({state.players.length})</h2>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="font-display text-xl font-bold">Mit dabei ({state.players.length})</h2>
+          <ReactionBar onSend={onSendReaction} />
+        </div>
         <ul className="mt-3 flex flex-wrap gap-2">
           {state.players.map((player) => (
             <li
@@ -388,7 +395,15 @@ function Lobby({ state, creds }: { state: GameState; creds: Creds }) {
   );
 }
 
-function Playing({ state, creds }: { state: GameState; creds: Creds }) {
+function Playing({
+  state,
+  creds,
+  onSendReaction,
+}: {
+  state: GameState;
+  creds: Creds;
+  onSendReaction: (emoji: string) => void;
+}) {
   const submit = useServerFn(submitAnswer);
   const reveal = useServerFn(revealAnswer);
   const next = useServerFn(nextQuestion);
@@ -528,37 +543,43 @@ function Playing({ state, creds }: { state: GameState; creds: Creds }) {
           )}
         </div>
 
-        {isHost && !state.revealed && (
-          <>
-            <button
-              type="button"
-              onClick={() => revealAction.mutation.mutate(undefined)}
-              disabled={revealAction.mutation.isPending}
-              className="mt-4 rounded-full border-2 border-primary px-5 py-2 text-sm font-bold text-primary transition hover:bg-primary/10 focus-visible:ring-3 focus-visible:ring-ring focus-visible:outline-hidden disabled:opacity-50"
-            >
-              Jetzt auflösen
-            </button>
-            <ErrorLine error={revealAction.error} />
-          </>
-        )}
-        {state.revealed &&
-          (isHost ? (
-            <>
-              <button
-                type="button"
-                onClick={() => nextAction.mutation.mutate(undefined)}
-                disabled={nextAction.mutation.isPending}
-                className={cn(primaryButton, "mt-5")}
-              >
-                {isLast ? "Endstand zeigen" : "Nächste Frage"}
-              </button>
-              <ErrorLine error={nextAction.error} />
-            </>
-          ) : (
-            <p className="mt-4 text-sm text-muted-foreground">
-              Die Spielleitung startet gleich die nächste Frage.
-            </p>
-          ))}
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            {isHost && !state.revealed && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => revealAction.mutation.mutate(undefined)}
+                  disabled={revealAction.mutation.isPending}
+                  className="rounded-full border-2 border-primary px-5 py-2 text-sm font-bold text-primary transition hover:bg-primary/10 focus-visible:ring-3 focus-visible:ring-ring focus-visible:outline-hidden disabled:opacity-50"
+                >
+                  Jetzt auflösen
+                </button>
+                <ErrorLine error={revealAction.error} />
+              </>
+            )}
+            {state.revealed &&
+              (isHost ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => nextAction.mutation.mutate(undefined)}
+                    disabled={nextAction.mutation.isPending}
+                    className={primaryButton}
+                  >
+                    {isLast ? "Endstand zeigen" : "Nächste Frage"}
+                  </button>
+                  <ErrorLine error={nextAction.error} />
+                </>
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  Die Spielleitung startet gleich die nächste Frage.
+                </p>
+              ))}
+          </div>
+
+          <ReactionBar onSend={onSendReaction} />
+        </div>
       </div>
 
       {state.revealed && (
